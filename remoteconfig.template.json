@@ -1,0 +1,24 @@
+{
+  "parameters": {
+    "app_announcement": {
+      "defaultValue": {
+        "value": ""
+      },
+      "description": "Optional workspace banner shown to all active WebLaunch Labs team members."
+    },
+    "max_firestore_audio_kb": {
+      "defaultValue": {
+        "value": "650"
+      },
+      "description": "Max voice memo attachment size in KB when storing audio inside Firestore on Spark plan.",
+      "valueType": "NUMBER"
+    },
+    "enable_cloud_storage_uploads": {
+      "defaultValue": {
+        "value": "false"
+      },
+      "description": "Enable direct Firebase Cloud Storage uploads for larger call recordings (requires Blaze storage bucket).",
+      "valueType": "BOOLEAN"
+    }
+  }
+}

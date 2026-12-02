@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest';
+import {
+  analyzeImportRows,
+  autoMapSpreadsheetColumns,
+  type ExistingPhoneEntry,
+  type LeadImportTargetField,
+} from '../excel';
+
+describe('Excel Import Duplicate Prevention Engine', () => {
+  const mapping: Record<string, LeadImportTargetField> = {
+    'Business Name': 'businessName',
+    'Mobile': 'mobile',
+    'City': 'city',
+  };
+
+  function makePhone(index: number): string {
+    return String(9000000000 + index);
+  }
+
+  it('auto-maps flexible Excel headers accurately', () => {
+    const mapped = autoMapSpreadsheetColumns([
+      'Shop Name',
+      'Contact No',
+      'Phone 2',
+      'Category',
+      'Full Address',
+      'Google Maps Link',
+      'Rating',
+      'Reviews',
+    ]);
+    expect(mapped['Shop Name']).toBe('businessName');
+    expect(mapped['Contact No']).toBe('mobile');
+    expect(mapped['Phone 2']).toBe('alternateMobile');
+    expect(mapped['Category']).toBe('businessCategory');
+    expect(mapped['Full Address']).toBe('fullAddress');
+    expect(mapped['Google Maps Link']).toBe('gbpUrl');
+    expect(mapped['Rating']).toBe('rating');
+    expect(mapped['Reviews']).toBe('reviewCount');
+  });
+
+  it('handles repeated incremental imports: 100 -> 150 (only 50 new) -> 200 (only 50 new)', () => {
+    const dbIndex = new Map<string, ExistingPhoneEntry>();
+
+    // Import 1: 100 rows
+    const batch1Rows = Array.from({ length: 100 }, (_, i) => ({
+      'Business Name': `Business ${i + 1}`,
+      'Mobile': makePhone(i + 1),
+      'City': 'Indore',
+    }));
+    const preview1 = analyzeImportRows(batch1Rows, mapping, dbIndex);
+    expect(preview1.totalRows).toBe(100);
+    expect(preview1.newRows).toBe(100);
+    expect(preview1.duplicateDbCount).toBe(0);
+
+    // Simulate persisting batch 1 to DB index
+    preview1.rows.forEach((r, idx) => {
+      dbIndex.set(r.normalizedPhone, { leadId: `lead_${idx + 1}`, businessName: r.businessName });
+    });
+
+    // Import 2: 150 rows (100 existing formatted with +91/hyphens + 50 new)
+    const batch2Rows = Array.from({ length: 150 }, (_, i) => ({
+      'Business Name': `Business ${i + 1}`,
+      'Mobile': i < 100 ? `+91 ${makePhone(i + 1).slice(0, 5)}-${makePhone(i + 1).slice(5)}` : makePhone(i + 1),
+      'City': 'Indore',
+    }));
+    const preview2 = analyzeImportRows(batch2Rows, mapping, dbIndex);
+    expect(preview2.totalRows).toBe(150);
+    expect(preview2.duplicateDbCount).toBe(100);
+    expect(preview2.newRows).toBe(50);
+
+    preview2.rows
+      .filter((r) => r.status === 'new')
+      .forEach((r, idx) => {
+        dbIndex.set(r.normalizedPhone, { leadId: `lead_2_${idx}`, businessName: r.businessName });
+      });
+
+    // Import 3: 200 rows (150 existing + 50 new)
+    const batch3Rows = Array.from({ length: 200 }, (_, i) => ({
+      'Business Name': `Business ${i + 1}`,
+      'Mobile': i < 150 ? `0${makePhone(i + 1)}` : `91${makePhone(i + 1)}`,
+      'City': 'Indore',
+    }));
+    const preview3 = analyzeImportRows(batch3Rows, mapping, dbIndex);
+    expect(preview3.totalRows).toBe(200);
+    expect(preview3.duplicateDbCount).toBe(150);
+    expect(preview3.newRows).toBe(50);
+  });
+
+  it('detects intra-sheet duplicates and flags name-mismatch conflicts', () => {
+    const dbIndex = new Map<string, ExistingPhoneEntry>([
+      ['+919876543210', { leadId: 'lead_1', businessName: 'Old Dental Clinic' }],
+    ]);
+
+    const rows = [
+      { 'Business Name': 'New Dental Clinic', 'Mobile': '+91 98765 43210', 'City': 'Bhopal' },
+      { 'Business Name': 'Fresh Bakery', 'Mobile': '9123456789', 'City': 'Bhopal' },
+      { 'Business Name': 'Fresh Bakery Branch', 'Mobile': '09123456789', 'City': 'Bhopal' },
+      { 'Business Name': 'Broken Lead', 'Mobile': '123', 'City': 'Bhopal' },
+    ];
+
+    const preview = analyzeImportRows(rows, mapping, dbIndex);
+    expect(preview.conflictCount).toBe(1);
+    expect(preview.duplicateDbCount).toBe(1);
+    expect(preview.duplicateSheetCount).toBe(1);
+    expect(preview.newRows).toBe(1);
+    expect(preview.invalidCount).toBe(1);
+  });
+});

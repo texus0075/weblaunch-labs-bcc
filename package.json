@@ -1,0 +1,33 @@
+{
+  "name": "weblaunch-labs-bcc",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "firebase:emulators": "npx -y firebase-tools@latest emulators:start",
+    "firebase:deploy": "npm run build && npx -y firebase-tools@latest deploy --only firestore,hosting"
+  },
+  "dependencies": {
+    "@phosphor-icons/react": "^2.1.7",
+    "firebase": "^11.6.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "xlsx": "^0.18.5",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.3",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.3.4",
+    "jsdom": "^26.1.0",
+    "tailwindcss": "^4.1.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}

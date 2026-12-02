@@ -1,0 +1,246 @@
+rules_version = '2';
+
+// ===============================================================
+// WebLaunch Labs – Business Control Center Security Rules
+// Clean, manageable role-based security without brittle field traps.
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isVerified() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function userEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function ownerMetaPath() {
+      return /databases/$(database)/documents/wll_settings/workspace_owner;
+    }
+
+    function invitePath() {
+      return /databases/$(database)/documents/wll_invites/$(userEmail());
+    }
+
+    function isOwner() {
+      return isVerified() && (
+        (exists(ownerMetaPath()) && userEmail() in get(ownerMetaPath()).data.ownerEmails)
+        || (exists(invitePath()) && get(invitePath()).data.role == 'owner' && get(invitePath()).data.status == 'active')
+      );
+    }
+
+    function isActiveStaff() {
+      return isOwner() || (
+        isVerified()
+        && exists(invitePath())
+        && get(invitePath()).data.status == 'active'
+      );
+    }
+
+    function hasPerm(permKey) {
+      return isOwner() || (
+        isActiveStaff()
+        && get(invitePath()).data.permissions is map
+        && get(invitePath()).data.permissions[permKey] == true
+      );
+    }
+
+    // First verified Google user can claim Owner ONLY if workspace_owner does not exist yet
+    match /wll_settings/workspace_owner {
+      allow get: if isVerified();
+      allow list: if isOwner();
+      allow create: if isVerified()
+        && !exists(ownerMetaPath())
+        && request.resource.data.primaryOwnerEmail == userEmail()
+        && request.resource.data.primaryOwnerUid == request.auth.uid
+        && request.resource.data.ownerEmails is list
+        && userEmail() in request.resource.data.ownerEmails;
+      allow update: if isOwner();
+      allow delete: if false;
+    }
+
+    match /wll_settings/general {
+      allow read: if isActiveStaff();
+      allow create, update: if isOwner();
+      allow delete: if false;
+    }
+
+    match /wll_settings/incentive_rules {
+      allow read, create, update: if isOwner();
+      allow delete: if false;
+    }
+
+    // Staff Access Control (Owner decides every email & role)
+    match /wll_invites/{emailId} {
+      allow get: if isOwner() || (isVerified() && emailId == userEmail());
+      allow list: if isOwner();
+      allow create: if isOwner() || (
+        isVerified()
+        && !exists(ownerMetaPath())
+        && emailId == userEmail()
+        && request.resource.data.role == 'owner'
+      );
+      allow update: if isOwner() || (
+        isVerified()
+        && emailId == userEmail()
+        && resource.data.status == 'active'
+        && resource.data.uid == null
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid', 'updatedAt'])
+      );
+      allow delete: if isOwner() && emailId != userEmail();
+    }
+
+    match /wll_users/{uid} {
+      allow get: if isOwner() || (isVerified() && request.auth.uid == uid);
+      allow list: if isOwner();
+      allow create: if isVerified() && (
+        isOwner()
+        || (request.auth.uid == uid && !exists(ownerMetaPath()) && request.resource.data.role == 'owner')
+        || (
+          request.auth.uid == uid
+          && exists(invitePath())
+          && get(invitePath()).data.status == 'active'
+          && request.resource.data.role == get(invitePath()).data.role
+        )
+      );
+      allow update: if isOwner() || (
+        isActiveStaff()
+        && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photoURL', 'lastLoginAt', 'updatedAt'])
+      );
+      allow delete: if false;
+    }
+
+    match /wll_staff_directory/{docId} {
+      allow read: if isActiveStaff();
+      allow create: if isOwner() || (isVerified() && !exists(ownerMetaPath()) && docId == userEmail());
+      allow update, delete: if isOwner();
+    }
+
+    match /wll_packages/{pkgId} {
+      allow read: if isActiveStaff();
+      allow write: if isOwner();
+    }
+
+    match /wll_leads/{leadId} {
+      allow read: if isOwner() || (isActiveStaff() && (hasPerm('canViewAllLeads') || resource.data.assignedEmployeeEmail == userEmail()));
+      allow create: if isActiveStaff() && (isOwner() || hasPerm('canImportLeads') || request.resource.data.assignedEmployeeEmail == userEmail());
+      allow update: if isOwner() || (
+        isActiveStaff()
+        && (hasPerm('canViewAllLeads') || resource.data.assignedEmployeeEmail == userEmail())
+        && request.resource.data.isDeleted == resource.data.isDeleted
+        && (hasPerm('canBulkAssign') || request.resource.data.assignedEmployeeEmail == resource.data.assignedEmployeeEmail)
+      );
+      allow delete: if isOwner();
+    }
+
+    match /wll_phone_index/{phoneKey} {
+      allow read: if isActiveStaff();
+      allow create: if isActiveStaff() && !exists(/databases/$(database)/documents/wll_phone_index/$(phoneKey));
+      allow update, delete: if isOwner();
+    }
+
+    match /wll_lead_status_history/{docId} {
+      allow read: if isOwner() || (isActiveStaff() && (hasPerm('canViewAllLeads') || resource.data.changedByEmail == userEmail()));
+      allow create: if isActiveStaff() && request.resource.data.changedByEmail == userEmail();
+      allow update, delete: if false;
+    }
+
+    match /wll_call_logs/{callId} {
+      allow read: if isOwner() || (isActiveStaff() && (hasPerm('canViewAllLeads') || resource.data.employeeEmail == userEmail()));
+      allow create: if isActiveStaff() && request.resource.data.employeeEmail == userEmail();
+      allow update, delete: if isOwner();
+    }
+
+    match /wll_call_recordings/{recId} {
+      allow read: if isOwner() || (isActiveStaff() && (hasPerm('canViewAllLeads') || resource.data.employeeEmail == userEmail()));
+      allow create: if isActiveStaff()
+        && request.resource.data.employeeEmail == userEmail()
+        && request.resource.data.base64Data is string
+        && request.resource.data.base64Data.size() <= 950000;
+      allow update: if false;
+      allow delete: if isOwner();
+    }
+
+    match /wll_followups/{docId} {
+      allow read: if isOwner() || (isActiveStaff() && (hasPerm('canViewAllLeads') || resource.data.assignedEmployeeEmail == userEmail()));
+      allow create: if isActiveStaff();
+      allow update: if isOwner() || (isActiveStaff() && (hasPerm('canViewAllLeads') || resource.data.assignedEmployeeEmail == userEmail()));
+      allow delete: if isOwner();
+    }
+
+    match /wll_imports/{importId} {
+      allow read, create: if isOwner() || hasPerm('canImportLeads');
+      allow update, delete: if false;
+    }
+
+    match /wll_clients/{clientId} {
+      allow read, update: if isOwner() || (isActiveStaff() && resource.data.assignedEmployeeEmail == userEmail());
+      allow create: if isActiveStaff();
+      allow delete: if isOwner();
+    }
+
+    match /wll_deals/{dealId} {
+      allow read, update: if isOwner() || (isActiveStaff() && resource.data.assignedEmployeeEmail == userEmail());
+      allow create: if isActiveStaff();
+      allow delete: if isOwner();
+    }
+
+    match /wll_projects/{projectId} {
+      allow read: if isOwner() || (isActiveStaff() && resource.data.assignedEmployeeEmail == userEmail());
+      allow create: if isActiveStaff();
+      allow update: if isOwner() || (
+        isActiveStaff()
+        && resource.data.assignedEmployeeEmail == userEmail()
+        && request.resource.data.isDeleted == resource.data.isDeleted
+      );
+      allow delete: if isOwner();
+    }
+
+    match /wll_domains/{domainId} {
+      allow read: if isActiveStaff();
+      allow create: if isActiveStaff();
+      allow update, delete: if isOwner();
+    }
+
+    match /wll_calendar_events/{eventId} {
+      allow read: if isOwner() || (isActiveStaff() && (resource.data.assignedEmployeeEmail == userEmail() || resource.data.assignedEmployeeEmail == null));
+      allow create: if isOwner() || hasPerm('canManageEvents');
+      allow update, delete: if isOwner() || (hasPerm('canManageEvents') && resource.data.createdByEmail == userEmail());
+    }
+
+    match /wll_incentives/{incId} {
+      allow read: if isOwner() || (isActiveStaff() && resource.data.employeeEmail == userEmail());
+      allow write: if isOwner();
+    }
+
+    match /wll_incentive_payments/{payId} {
+      allow read: if isOwner() || (isActiveStaff() && resource.data.employeeEmail == userEmail());
+      allow create: if isOwner();
+      allow update, delete: if false;
+    }
+
+    match /wll_activity_logs/{logId} {
+      allow read: if isOwner() || (isActiveStaff() && resource.data.actorEmail == userEmail());
+      allow create: if isActiveStaff() && request.resource.data.actorEmail == userEmail();
+      allow update, delete: if false;
+    }
+
+    // Preserved Legacy Rules in concise-rhino-bdrm3
+    match /users/{userId} {
+      allow get: if isVerified() && userId == request.auth.uid;
+      allow list, delete: if false;
+      match /entries/{dateId} {
+        allow get, list, delete: if isVerified() && userId == request.auth.uid;
+      }
+    }
+  }
+}

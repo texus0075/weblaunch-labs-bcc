@@ -1,0 +1,50 @@
+# Development Checklist — WebLaunch Labs Control Center
+
+- [x] **Phase 1: Architecture & Planning**
+  - [x] Inspect Firebase environment, existing project resources, and Spark-plan constraints
+  - [x] Define Firebase Auth (Google Sign-In + allowlist), Firestore `wll_*` schema, Remote Config, Hosting, and Storage adapter
+  - [x] Define Owner vs Employee RBAC rules and strict exclusion of company revenue/expenses/domain costs
+- [x] **Phase 2: Foundation**
+  - [x] Initialize React + TypeScript + Vite + Tailwind CSS project
+  - [x] Configure Firebase Web SDK (`src/lib/firebase.ts`), Remote Config option, and Offline Cache
+  - [x] Build `firestore.rules`, `firestore.indexes.json`, and `storage.rules`
+  - [x] Build Auth gate, responsive Desktop Sidebar + Mobile Drawer, Light/Dark theme, Global Search
+- [x] **Phase 3: Lead Management**
+  - [x] Lead CRUD, status badges (customizable colors/labels), filters, search, sorting, pagination
+  - [x] Bulk selection, bulk employee assignment, soft delete, chronological status history
+- [x] **Phase 4: Excel Import & Duplicate Prevention**
+  - [x] Excel/CSV parser & flexible column-mapping UI
+  - [x] Indian phone normalization (`+91`, `91`, spaces, hyphens, brackets, multi-number fields)
+  - [x] Intra-sheet & database duplicate detection, preview, conflict resolution modal
+  - [x] Atomic batch commit + Import History page + downloadable `.xlsx`/`.csv` reports
+- [x] **Phase 5: Call Management & Pending / Not Interested Workflows**
+  - [x] Mobile `tel:` call launcher + Post-call logging sheet (date, time, duration, outcome, notes, follow-up)
+  - [x] Optional audio recording attachment + player + consent flag (Spark Firestore audio <650KB + Drive link + Storage adapter)
+  - [x] Chronological Call History per lead & global Call Management view
+  - [x] Pending Leads dashboard (Today / Overdue / Upcoming follow-ups) & Not Interested audit tracking
+- [x] **Phase 6: Deals, Packages & Client Projects**
+  - [x] 4 editable Website Packages (₹3,000, ₹5,000, ₹8,000, ₹12,000) + negotiated agreed price
+  - [x] Deal conversion flow creating Client, Deal, Project, Domain (when provided), and optional Incentive
+  - [x] Client Projects pipeline (8 statuses) + customizable 15-item Website Delivery Checklist
+- [x] **Phase 7: Domain Management**
+  - [x] Domain records (NO cost fields) with Active / Expiring Soon / Expired / Renewed statuses
+  - [x] Configurable expiry reminders (90, 60, 30, 15, 7, 0 days) surfaced on Dashboard & Calendar
+- [x] **Phase 8: Calendar & Timeline**
+  - [x] Monthly, Weekly, Daily, and Upcoming views
+  - [x] Unified color-coded events (Follow-ups, Pending, Meetings, Deals, Project Start/Delivery, Domain Expiry, Incentive Pay Dates, Custom)
+  - [x] Click-through to linked Lead / Project / Domain + Create/Edit/Delete events
+- [x] **Phase 9: Employee Management, Incentives & Audit Log**
+  - [x] Employee directory (Owner-only management: invite, edit, deactivate, stats, permissions)
+  - [x] Incentive tracking (Pending / Approved / Paid, payment dates, methods, notes) with strict employee self-only visibility
+  - [x] Immutable Activity & Audit Log with filters (employee, action, record, date)
+- [x] **Phase 10: Owner & Employee Dashboards + Settings**
+  - [x] Owner operational dashboard (counts, employee call/deal charts, pipeline, domain alerts, follow-ups, incentive totals — zero company revenue/expenses)
+  - [x] Employee personal dashboard (assigned leads, follow-ups, calls, own incentives & activity)
+  - [x] Complete Owner Settings page (Business info, packages, statuses/colors, checklist template, domain reminders, permissions, JSON backup)
+- [x] **Phase 11: Security & Testing**
+  - [x] Verified Firestore & Storage rules (`firebase_validate_security_rules`: OK, no errors)
+  - [x] Passed all 12 automated tests across 4 Vitest suites + `tsc -b && vite build`
+  - [x] Verified live production bundle in browser (desktop 1280x800 + mobile 390x844, zero console errors, zero failed network requests, zero overflow)
+- [x] **Phase 12: Deployment & Owner Handoff**
+  - [x] Configured Firebase Hosting, Firestore rules/indexes, Storage rules, and Remote Config template
+  - [x] Documented non-jargon Owner Guide (`docs/OWNER_GUIDE.md`) and `README.md`
