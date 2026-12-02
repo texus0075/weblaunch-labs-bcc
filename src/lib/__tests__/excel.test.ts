@@ -6,6 +6,7 @@ import {
   type ExistingPhoneEntry,
   type LeadImportTargetField,
 } from '../excel';
+import { extractLeadsFromPdfPages, groupPdfTokensIntoLines } from '../pdfImport';
 
 describe('Excel Import Duplicate Prevention Engine', () => {
   const mapping: Record<string, LeadImportTargetField> = {
@@ -135,5 +136,46 @@ describe('Excel Import Duplicate Prevention Engine', () => {
     expect(summary.rows[0].expectedPackageName).toBe('Standard ₹4,500');
     expect(summary.rows[1].additionalNotes).toContain('doc@example.com');
     expect(summary.rows[1].additionalNotes).toContain('WhatsApp appointment pitch');
+  });
+
+  it('detects headers below banner rows and extracts leads from tabular & directory PDFs', () => {
+    const csvWithBanner = [
+      'WebLaunch Labs - Rajasthan Client Prospecting Sheet',
+      '',
+      'Party Name,Mob,City,Rating',
+      'Jaipur Spice Kitchen,9876543210,Jaipur,4.8',
+      'Udaipur Dental Hub,9.812345678E+09,Udaipur,4.9',
+    ].join('\n');
+
+    const parsed = parseSpreadsheetText(csvWithBanner, 'banner.csv');
+    const sheet = parsed.sheets[parsed.sheetNames[0]];
+    expect(sheet.headers).toEqual(['Party Name', 'Mob', 'City', 'Rating']);
+    const autoMap = autoMapSpreadsheetColumns(sheet.headers);
+    expect(autoMap['Party Name']).toBe('businessName');
+    expect(autoMap['Mob']).toBe('mobile');
+    const summary = analyzeImportRows(sheet.rows, autoMap, new Map());
+    expect(summary.newRows).toBe(2);
+    expect(summary.invalidCount).toBe(0);
+
+    // Tabular PDF simulation
+    const pdfTokens = [
+      { text: 'Business Name', x: 20, y: 700, width: 70 },
+      { text: 'Mobile', x: 220, y: 700, width: 40 },
+      { text: 'City', x: 350, y: 700, width: 30 },
+      { text: 'Sunrise Bakery', x: 20, y: 680, width: 70 },
+      { text: '+91 98290 11223', x: 220, y: 680, width: 70 },
+      { text: 'Jodhpur', x: 350, y: 680, width: 40 },
+    ];
+    const tablePdf = extractLeadsFromPdfPages([groupPdfTokensIntoLines(pdfTokens)], 'leads.pdf');
+    expect(tablePdf.sheets['PDF Table'].rows).toHaveLength(1);
+    expect(tablePdf.sheets['PDF Table'].rows[0]['Business Name']).toBe('Sunrise Bakery');
+
+    // Directory / unstructured PDF simulation
+    const dirTokens = [
+      { text: '1. Royal Coffee House | +91 94140 99887 | Kota | 4.7★', x: 20, y: 700, width: 250 },
+    ];
+    const dirPdf = extractLeadsFromPdfPages([groupPdfTokensIntoLines(dirTokens)], 'dir.pdf');
+    expect(dirPdf.sheets['PDF Extracted Leads'].rows).toHaveLength(1);
+    expect(dirPdf.sheets['PDF Extracted Leads'].rows[0]['Business Name']).toBe('Royal Coffee House');
   });
 });

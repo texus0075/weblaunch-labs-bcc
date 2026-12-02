@@ -23,15 +23,34 @@ export function normalizePhoneNumber(rawInput: unknown): NormalizedPhoneResult {
     }
     raw = Math.trunc(rawInput).toString();
   } else {
-    raw = String(rawInput).trim();
+    raw = String(rawInput)
+      .replace(/[\u200B-\u200F\u202A-\u202E\uFEFF]/g, '')
+      .trim();
   }
 
   if (!raw) {
     return { raw: '', normalized: '', display: '', isValid: false, reason: 'Empty phone number' };
   }
 
+  // Handle Excel text-exported scientific notation (e.g. "9.87654321E+09" or "9.1987654321E+11")
+  let normalizedRaw = raw;
+  if (/^\d+(?:\.\d+)?e[+-]?\d+$/i.test(normalizedRaw)) {
+    const numVal = Number(normalizedRaw);
+    if (Number.isFinite(numVal) && numVal > 0) {
+      normalizedRaw = Math.trunc(numVal).toString();
+    }
+  }
+
+  // Handle WhatsApp or tel: links inside spreadsheet cells (e.g. https://wa.me/919876543210)
+  const waMatch = normalizedRaw.match(/(?:wa\.me\/|whatsapp\.com\/send\?[^#]*?phone=)(\+?\d{8,15})/i);
+  if (waMatch) {
+    normalizedRaw = waMatch[1];
+  } else {
+    normalizedRaw = normalizedRaw.replace(/^tel:\s*/i, '');
+  }
+
   // Strip trailing ".0" sometimes exported from Excel text/number cells
-  const cleanedRaw = raw.replace(/\.0+$/, '').trim();
+  const cleanedRaw = normalizedRaw.replace(/\.0+$/, '').trim();
   const hasPlus = cleanedRaw.startsWith('+');
   const digits = cleanedRaw.replace(/\D/g, '');
 
@@ -156,10 +175,30 @@ export function extractNormalizedPhones(
   const splitTokens = (val: unknown): string[] => {
     if (val === null || val === undefined) return [];
     if (typeof val === 'number') return [Math.trunc(val).toString()];
-    return String(val)
-      .split(/[,;/|\n]+/)
+    const cleaned = String(val)
+      .replace(/[\u200B-\u200F\u202A-\u202E\uFEFF]/g, '')
+      .trim();
+    if (!cleaned) return [];
+    const primarySplits = cleaned
+      .split(/[,;/|\n\t]+|\s{2,}|\s+(?:and|or|&)\s+/i)
       .map((s) => s.trim())
       .filter(Boolean);
+    const out: string[] = [];
+    for (const part of primarySplits) {
+      const onlyDigits = part.replace(/\D/g, '');
+      // If a single cell holds two phone numbers separated by single spaces (e.g. "9876543210 9123456789")
+      if (onlyDigits.length > 15) {
+        const subMatches = part.match(
+          /(?:\+?91[\s-]*)?0?[6-9]\d{4}[\s-]?\d{5}|(?:\+\d[\d-]{7,14})|\b\d{10,12}\b/g
+        );
+        if (subMatches && subMatches.length > 1) {
+          out.push(...subMatches.map((m) => m.trim()));
+          continue;
+        }
+      }
+      out.push(part);
+    }
+    return out;
   };
 
   const candidates = [...splitTokens(primaryRaw), ...splitTokens(alternateRaw)];

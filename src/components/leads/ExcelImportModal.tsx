@@ -22,6 +22,7 @@ import {
   type LeadImportTargetField,
   type ParsedSpreadsheet,
 } from '../../lib/excel';
+import { parsePdfLeadsFile } from '../../lib/pdfImport';
 import { commitExcelImport, fetchAllPhoneIndex } from '../../services/leadsService';
 import { formatFirebaseError } from '../../services/collections';
 import type { StaffDirectoryItem } from '../../types/domain';
@@ -91,10 +92,11 @@ export function ExcelImportModal({ open, onClose, staffDirectory }: ExcelImportM
     setError(null);
     setLoading(true);
     try {
-      const sheetData = await parseSpreadsheetFile(file);
+      const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
+      const sheetData = isPdf ? await parsePdfLeadsFile(file) : await parseSpreadsheetFile(file);
       applyParsedWorkbook(sheetData);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to parse Excel/CSV file.');
+      setError(err instanceof Error ? err.message : 'Unable to parse Excel, CSV, or PDF file.');
     } finally {
       setLoading(false);
       e.target.value = '';
@@ -215,8 +217,8 @@ export function ExcelImportModal({ open, onClose, staffDirectory }: ExcelImportM
     <Modal
       open={open}
       onClose={handleClose}
-      title="Import Business Leads (Excel / CSV)"
-      subtitle="Maps flexible spreadsheet columns, normalizes Indian mobile numbers (+91), and prevents duplicates."
+      title="Import Business Leads (Excel, CSV, or PDF)"
+      subtitle="Supports Excel, CSV, text paste, and readable PDF lead lists with +91 phone cleanup and duplicate prevention."
       maxWidthClass="max-w-5xl"
     >
       <div className="space-y-5">
@@ -254,7 +256,7 @@ export function ExcelImportModal({ open, onClose, staffDirectory }: ExcelImportM
               </div>
               <div className="space-y-1">
                 <p className="text-sm font-semibold">
-                  Click to choose an Excel or CSV file (.xlsx, .xls, .csv)
+                  Click to choose an Excel, CSV, or PDF file (.xlsx, .xls, .csv, .pdf)
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   Existing lead statuses, call notes, assignments, and history will never be overwritten.
@@ -263,7 +265,7 @@ export function ExcelImportModal({ open, onClose, staffDirectory }: ExcelImportM
               <input
                 id="excel-upload-input"
                 type="file"
-                accept=".xlsx,.xls,.csv"
+                accept=".xlsx,.xls,.csv,.tsv,.txt,.pdf"
                 onChange={handleFilePick}
                 className="visually-hidden"
               />
@@ -370,10 +372,18 @@ export function ExcelImportModal({ open, onClose, staffDirectory }: ExcelImportM
             </div>
 
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-              <div className="wll-subtle px-4 py-2.5 text-xs font-semibold flex items-center justify-between">
-                <span>Match your Excel columns ({currentSheet.rows.length} rows detected)</span>
-                <span className="text-slate-500 font-normal">
-                  Required: Business Name + Mobile Number
+              <div className="wll-subtle px-4 py-2.5 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                <span>Match your columns ({currentSheet.rows.length} rows detected)</span>
+                <span
+                  className={
+                    hasBusinessMapped && hasMobileMapped
+                      ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                      : 'text-red-600 dark:text-red-400 font-semibold'
+                  }
+                >
+                  {hasBusinessMapped && hasMobileMapped
+                    ? '✓ Business Name & Mobile Number matched'
+                    : `Required: ${!hasBusinessMapped ? 'Business Name' : ''}${!hasBusinessMapped && !hasMobileMapped ? ' + ' : ''}${!hasMobileMapped ? 'Mobile Number' : ''}`}
                 </span>
               </div>
               <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-80 overflow-y-auto">
@@ -494,6 +504,31 @@ export function ExcelImportModal({ open, onClose, staffDirectory }: ExcelImportM
                     className="rounded-md bg-orange-600 text-white px-2.5 py-1 font-medium hover:bg-orange-700"
                   >
                     Fill Empty Fields Only
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {preview.invalidCount > 0 && (
+              <div className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <p className="text-red-800 dark:text-red-200">
+                  <strong>{preview.invalidCount}</strong> row(s) are marked Invalid (check column matching or
+                  phone formatting). {preview.newRows > 0 ? `The remaining ${preview.newRows} valid new row(s) can still be imported safely.` : ''}
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewFilter('invalid')}
+                    className="rounded-md border border-red-300 dark:border-red-800 px-2.5 py-1 font-medium hover:bg-red-100 dark:hover:bg-red-900/40"
+                  >
+                    See Exact Reason
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStep('map')}
+                    className="rounded-md bg-red-700 text-white px-2.5 py-1 font-medium hover:bg-red-800"
+                  >
+                    Fix Column Match
                   </button>
                 </div>
               </div>

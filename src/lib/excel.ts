@@ -56,7 +56,38 @@ export interface ParsedSpreadsheet {
   >;
 }
 
-function workbookToParsedSpreadsheet(workbook: XLSX.WorkBook, fileName: string): ParsedSpreadsheet {
+const HEADER_HINT_REGEX =
+  /business|company|shop|clinic|hotel|cafe|restaurant|party|client|title|name|mobile|phone|whatsapp|contact|number|\bmob\b|\btel\b|city|location|address|category|email|status|rating|review|note/i;
+
+function detectHeaderRowIndex(matrix: unknown[][]): number {
+  const limit = Math.min(12, matrix.length);
+  let bestIdx = 0;
+  let bestScore = -1;
+
+  for (let i = 0; i < limit; i++) {
+    const row = matrix[i] ?? [];
+    const nonEmptyCells = row.map((c) => String(c ?? '').trim()).filter(Boolean);
+    if (nonEmptyCells.length === 0) continue;
+
+    let score = nonEmptyCells.length;
+    for (const cell of nonEmptyCells) {
+      if (cell.length <= 45 && HEADER_HINT_REGEX.test(cell)) {
+        score += 5;
+      }
+      // Penalize rows that already look like phone numbers or pure long numbers
+      if (/^\+?\d[\d\s-]{8,}$/.test(cell)) {
+        score -= 4;
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+export function workbookToParsedSpreadsheet(workbook: XLSX.WorkBook, fileName: string): ParsedSpreadsheet {
   const sheets: ParsedSpreadsheet['sheets'] = {};
 
   for (const sheetName of workbook.SheetNames) {
@@ -67,7 +98,8 @@ function workbookToParsedSpreadsheet(workbook: XLSX.WorkBook, fileName: string):
       continue;
     }
 
-    const rawHeaderRow = (matrix[0] ?? []).map((cell, idx) => {
+    const headerIdx = detectHeaderRowIndex(matrix);
+    const rawHeaderRow = (matrix[headerIdx] ?? []).map((cell, idx) => {
       const text = String(cell ?? '').trim();
       return text || `Column ${idx + 1}`;
     });
@@ -81,7 +113,7 @@ function workbookToParsedSpreadsheet(workbook: XLSX.WorkBook, fileName: string):
     });
 
     const rows: Record<string, unknown>[] = [];
-    for (let i = 1; i < matrix.length; i++) {
+    for (let i = headerIdx + 1; i < matrix.length; i++) {
       const rawRow = matrix[i] ?? [];
       const hasAnyValue = rawRow.some((cell) => String(cell ?? '').trim() !== '');
       if (!hasAnyValue) continue;
@@ -124,7 +156,18 @@ export function autoMapSpreadsheetColumns(headers: string[]): Record<string, Lea
   const rules: Array<{ field: LeadImportTargetField; patterns: RegExp[]; allowMultiple?: boolean }> = [
     {
       field: 'businessName',
-      patterns: [/^business\s*name$/i, /^company/i, /^shop\s*name/i, /^title$/i, /^name$/i, /business/i],
+      patterns: [
+        /^business\s*name$/i,
+        /^company/i,
+        /^shop\s*name/i,
+        /^party\s*name/i,
+        /^client\s*name/i,
+        /^lead\s*name/i,
+        /^store\s*name/i,
+        /^title$/i,
+        /^name$/i,
+        /business|clinic|hotel|cafe|restaurant|salon|vendor|merchant|organization|firm|outlet|shop/i,
+      ],
     },
     {
       field: 'contactName',
@@ -136,7 +179,18 @@ export function autoMapSpreadsheetColumns(headers: string[]): Record<string, Lea
     },
     {
       field: 'mobile',
-      patterns: [/mobile/i, /phone/i, /whatsapp/i, /contact\s*(no|num|number)/i, /^tel/i, /^call/i],
+      patterns: [
+        /mobile/i,
+        /phone/i,
+        /whatsapp/i,
+        /\bmob\b/i,
+        /contact\s*(no|num|number)/i,
+        /^contact$/i,
+        /^number$/i,
+        /^ph\b/i,
+        /^tel/i,
+        /^call/i,
+      ],
     },
     {
       field: 'businessCategory',
