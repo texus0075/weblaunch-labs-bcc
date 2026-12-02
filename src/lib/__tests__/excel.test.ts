@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   analyzeImportRows,
   autoMapSpreadsheetColumns,
+  parseSpreadsheetText,
   type ExistingPhoneEntry,
   type LeadImportTargetField,
 } from '../excel';
@@ -104,5 +105,35 @@ describe('Excel Import Duplicate Prevention Engine', () => {
     expect(preview.duplicateSheetCount).toBe(1);
     expect(preview.newRows).toBe(1);
     expect(preview.invalidCount).toBe(1);
+  });
+
+  it('parses raw CSV text, maps status & package, and merges multi-note columns safely', () => {
+    const rawCsv = [
+      'Lead ID,Date Added,Business Name,Category,Location,Phone / WhatsApp,Email Address,Website / Instagram Status,Target Package,Status,Personalized Pitch Hook,Monthly Hosting Tier,Notes',
+      '1,2026-08-21,Cafe Forest Floor,Cafe,"Outside Chandpole, Ambamata, Udaipur",+91 94261 07543,,Instagram Only,"Standard ₹4,500",Followed Up,Lake-view cafe pitch,₹85/mo,Owner: Jay Goswami',
+      '29,2026-08-24,Dr. Mathur Dental,Dental Clinic,"Vaishali Nagar, Ajmer",+91 94140 03412,doc@example.com,No Website,"Standard ₹4,500",To Contact,WhatsApp appointment pitch,₹85/mo,5.0★ rating',
+    ].join('\n');
+
+    const parsed = parseSpreadsheetText(rawCsv);
+    const sheet = parsed.sheets[parsed.sheetNames[0]];
+    const autoMap = autoMapSpreadsheetColumns(sheet.headers);
+
+    expect(autoMap['Business Name']).toBe('businessName');
+    expect(autoMap['Phone / WhatsApp']).toBe('mobile');
+    expect(autoMap['Website / Instagram Status']).toBe('gbpInfo');
+    expect(autoMap['Status']).toBe('status');
+    expect(autoMap['Date Added']).toBe('dateAdded');
+    expect(autoMap['Target Package']).toBe('expectedPackageName');
+    expect(autoMap['Email Address']).toBe('additionalNotes');
+    expect(autoMap['Personalized Pitch Hook']).toBe('additionalNotes');
+    expect(autoMap['Notes']).toBe('additionalNotes');
+
+    const summary = analyzeImportRows(sheet.rows, autoMap, new Map());
+    expect(summary.newRows).toBe(2);
+    expect(summary.rows[0].leadStatus).toBe('contacted');
+    expect(summary.rows[1].leadStatus).toBe('new');
+    expect(summary.rows[0].expectedPackageName).toBe('Standard ₹4,500');
+    expect(summary.rows[1].additionalNotes).toContain('doc@example.com');
+    expect(summary.rows[1].additionalNotes).toContain('WhatsApp appointment pitch');
   });
 });

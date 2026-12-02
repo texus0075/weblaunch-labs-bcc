@@ -7,3 +7,5 @@ firestore-debug.log
 .firebase
 coverage
 *.tsbuildinfo
+*.xlsx
+*-leads-ready.csv

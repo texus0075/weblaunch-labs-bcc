@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import type { ImportBatchRecord, ImportRowSummary } from '../types/domain';
+import type { ImportBatchRecord, ImportRowSummary, LeadStatusKey } from '../types/domain';
 import { extractNormalizedPhones } from './phone';
 import { sanitizeCsvCell } from './format';
 
@@ -18,6 +18,9 @@ export type LeadImportTargetField =
   | 'gbpUrl'
   | 'websiteUrl'
   | 'leadSource'
+  | 'status'
+  | 'dateAdded'
+  | 'expectedPackageName'
   | 'additionalNotes';
 
 export const IMPORT_FIELD_OPTIONS: Array<{ key: LeadImportTargetField; label: string; required?: boolean }> = [
@@ -35,7 +38,10 @@ export const IMPORT_FIELD_OPTIONS: Array<{ key: LeadImportTargetField; label: st
   { key: 'gbpUrl', label: 'Google Business Profile URL' },
   { key: 'websiteUrl', label: 'Website URL' },
   { key: 'leadSource', label: 'Lead Source' },
-  { key: 'additionalNotes', label: 'Additional Notes' },
+  { key: 'status', label: 'Lead Status' },
+  { key: 'dateAdded', label: 'Date Added' },
+  { key: 'expectedPackageName', label: 'Target Package' },
+  { key: 'additionalNotes', label: 'Additional Notes (merges multiple)' },
 ];
 
 export interface ParsedSpreadsheet {
@@ -50,9 +56,7 @@ export interface ParsedSpreadsheet {
   >;
 }
 
-export async function parseSpreadsheetFile(file: File): Promise<ParsedSpreadsheet> {
-  const buffer = await file.arrayBuffer();
-  const workbook = XLSX.read(buffer, { type: 'array', cellDates: false });
+function workbookToParsedSpreadsheet(workbook: XLSX.WorkBook, fileName: string): ParsedSpreadsheet {
   const sheets: ParsedSpreadsheet['sheets'] = {};
 
   for (const sheetName of workbook.SheetNames) {
@@ -92,24 +96,39 @@ export async function parseSpreadsheetFile(file: File): Promise<ParsedSpreadshee
   }
 
   return {
-    fileName: file.name,
+    fileName,
     sheetNames: workbook.SheetNames,
     sheets,
   };
+}
+
+export async function parseSpreadsheetFile(file: File): Promise<ParsedSpreadsheet> {
+  const buffer = await file.arrayBuffer();
+  const workbook = XLSX.read(buffer, { type: 'array', cellDates: false });
+  return workbookToParsedSpreadsheet(workbook, file.name);
+}
+
+export function parseSpreadsheetText(csvText: string, fileName = 'pasted-leads.csv'): ParsedSpreadsheet {
+  const trimmed = csvText.trim();
+  if (!trimmed) {
+    throw new Error('Please paste CSV or tab-separated lead rows first.');
+  }
+  const workbook = XLSX.read(trimmed, { type: 'string', cellDates: false });
+  return workbookToParsedSpreadsheet(workbook, fileName);
 }
 
 export function autoMapSpreadsheetColumns(headers: string[]): Record<string, LeadImportTargetField> {
   const mapping: Record<string, LeadImportTargetField> = {};
   const assignedTargets = new Set<LeadImportTargetField>();
 
-  const rules: Array<{ field: LeadImportTargetField; patterns: RegExp[] }> = [
+  const rules: Array<{ field: LeadImportTargetField; patterns: RegExp[]; allowMultiple?: boolean }> = [
     {
       field: 'businessName',
       patterns: [/^business\s*name$/i, /^company/i, /^shop\s*name/i, /^title$/i, /^name$/i, /business/i],
     },
     {
       field: 'contactName',
-      patterns: [/owner/i, /contact\s*(person|name)/i, /person/i],
+      patterns: [/owner/i, /contact\s*(person|name)/i, /\bperson\b/i],
     },
     {
       field: 'alternateMobile',
@@ -129,7 +148,7 @@ export function autoMapSpreadsheetColumns(headers: string[]): Record<string, Lea
     },
     {
       field: 'fullAddress',
-      patterns: [/address/i, /street/i],
+      patterns: [/^(?!.*email).*address/i, /street/i],
     },
     {
       field: 'gbpUrl',
@@ -137,7 +156,19 @@ export function autoMapSpreadsheetColumns(headers: string[]): Record<string, Lea
     },
     {
       field: 'gbpInfo',
-      patterns: [/gbp/i, /google\s*business/i, /profile\s*info/i],
+      patterns: [/gbp/i, /google\s*business/i, /profile\s*info/i, /website.*instagram/i, /instagram.*status/i, /web.*status/i],
+    },
+    {
+      field: 'status',
+      patterns: [/^status$/i, /^lead\s*status$/i],
+    },
+    {
+      field: 'dateAdded',
+      patterns: [/^date\s*added$/i, /^added\s*(on|date)$/i],
+    },
+    {
+      field: 'expectedPackageName',
+      patterns: [/package/i, /plan/i],
     },
     {
       field: 'rating',
@@ -149,7 +180,7 @@ export function autoMapSpreadsheetColumns(headers: string[]): Record<string, Lea
     },
     {
       field: 'websiteUrl',
-      patterns: [/website/i, /site\s*url/i, /web\s*url/i, /^url$/i],
+      patterns: [/website\s*url/i, /site\s*url/i, /web\s*url/i, /^url$/i, /^website$/i],
     },
     {
       field: 'leadSource',
@@ -157,17 +188,18 @@ export function autoMapSpreadsheetColumns(headers: string[]): Record<string, Lea
     },
     {
       field: 'additionalNotes',
-      patterns: [/note/i, /remark/i, /comment/i, /description/i],
+      patterns: [/note/i, /remark/i, /comment/i, /description/i, /pitch/i, /hook/i, /hosting/i, /email/i],
+      allowMultiple: true,
     },
   ];
 
   for (const header of headers) {
     let matched: LeadImportTargetField = 'ignore';
     for (const rule of rules) {
-      if (assignedTargets.has(rule.field)) continue;
+      if (!rule.allowMultiple && assignedTargets.has(rule.field)) continue;
       if (rule.patterns.some((p) => p.test(header))) {
         matched = rule.field;
-        assignedTargets.add(rule.field);
+        if (!rule.allowMultiple) assignedTargets.add(rule.field);
         break;
       }
     }
@@ -202,6 +234,9 @@ export interface AnalyzedImportRow {
   gbpUrl: string;
   websiteUrl: string;
   leadSource: string;
+  leadStatus: LeadStatusKey;
+  dateAdded: string | null;
+  expectedPackageName: string | null;
   additionalNotes: string;
   status: 'new' | 'duplicate_db' | 'duplicate_sheet' | 'invalid';
   reason: string;
@@ -233,6 +268,46 @@ function getMappedValue(
     }
   }
   return '';
+}
+
+function getJoinedAdditionalNotes(
+  row: Record<string, unknown>,
+  mapping: Record<string, LeadImportTargetField>
+): string {
+  const headers = Object.entries(mapping)
+    .filter(([, mappedField]) => mappedField === 'additionalNotes')
+    .map(([header]) => header);
+  if (headers.length <= 1) {
+    return headers[0] ? String(row[headers[0]] ?? '').trim() : '';
+  }
+  return headers
+    .map((header) => {
+      const val = String(row[header] ?? '').trim();
+      return val ? `${header}: ${val}` : '';
+    })
+    .filter(Boolean)
+    .join(' | ');
+}
+
+export function normalizeImportedLeadStatus(raw: unknown): LeadStatusKey {
+  const val = String(raw ?? '').trim().toLowerCase();
+  if (!val) return 'new';
+  if (/not\s*interest|declin|reject/.test(val)) return 'not_interested';
+  if (/complet|deliver|live|done/.test(val)) return 'completed';
+  if (/deal|won|closed/.test(val)) return 'deal';
+  if (/pend|callback|call\s*back/.test(val)) return 'pending';
+  if (/follow\s*up|followed|contacted|called|sent/.test(val)) return 'contacted';
+  return 'new';
+}
+
+function parseOptionalIsoDate(raw: unknown): string | null {
+  const text = String(raw ?? '').trim();
+  if (!text) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return `${text}T09:00:00.000Z`;
+  }
+  const dt = new Date(text);
+  return Number.isNaN(dt.getTime()) ? null : dt.toISOString();
 }
 
 function parseOptionalNumber(val: unknown): number | null {
@@ -287,6 +362,15 @@ export function analyzeImportRows(
     const rawReviews = parseOptionalNumber(getMappedValue(rawRow, mapping, 'reviewCount'));
     const reviewCount = rawReviews !== null ? Math.max(0, Math.round(rawReviews)) : null;
 
+    const gbpUrl = String(getMappedValue(rawRow, mapping, 'gbpUrl') ?? '').trim();
+    const websiteUrl = String(getMappedValue(rawRow, mapping, 'websiteUrl') ?? '').trim();
+    const leadSource = String(getMappedValue(rawRow, mapping, 'leadSource') ?? '').trim() || defaultSource;
+    const leadStatus = normalizeImportedLeadStatus(getMappedValue(rawRow, mapping, 'status'));
+    const dateAdded = parseOptionalIsoDate(getMappedValue(rawRow, mapping, 'dateAdded'));
+    const expectedPackageName =
+      String(getMappedValue(rawRow, mapping, 'expectedPackageName') ?? '').trim() || null;
+    const additionalNotes = getJoinedAdditionalNotes(rawRow, mapping);
+
     const baseRow: Omit<AnalyzedImportRow, 'status' | 'reason' | 'matchedLeadId' | 'matchedBusinessName' | 'nameMismatchConflict' | 'resolution'> = {
       rowNumber,
       businessName,
@@ -302,10 +386,13 @@ export function analyzeImportRows(
       gbpInfo: String(getMappedValue(rawRow, mapping, 'gbpInfo') ?? '').trim(),
       rating,
       reviewCount,
-      gbpUrl: String(getMappedValue(rawRow, mapping, 'gbpUrl') ?? '').trim(),
-      websiteUrl: String(getMappedValue(rawRow, mapping, 'websiteUrl') ?? '').trim(),
-      leadSource: String(getMappedValue(rawRow, mapping, 'leadSource') ?? '').trim() || defaultSource,
-      additionalNotes: String(getMappedValue(rawRow, mapping, 'additionalNotes') ?? '').trim(),
+      gbpUrl,
+      websiteUrl,
+      leadSource,
+      leadStatus,
+      dateAdded,
+      expectedPackageName,
+      additionalNotes,
     };
 
     if (!businessName) {

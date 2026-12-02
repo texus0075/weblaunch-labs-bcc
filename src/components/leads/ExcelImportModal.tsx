@@ -14,6 +14,7 @@ import {
   autoMapSpreadsheetColumns,
   IMPORT_FIELD_OPTIONS,
   parseSpreadsheetFile,
+  parseSpreadsheetText,
   type AnalyzedImportRow,
   type DuplicateResolutionAction,
   type ExistingPhoneEntry,
@@ -44,6 +45,7 @@ export function ExcelImportModal({ open, onClose, staffDirectory }: ExcelImportM
   const [mapping, setMapping] = useState<Record<string, LeadImportTargetField>>({});
   const [defaultSource, setDefaultSource] = useState('Excel Import');
   const [assigneeEmail, setAssigneeEmail] = useState<string>('');
+  const [pastedText, setPastedText] = useState('');
   const [preview, setPreview] = useState<ImportPreviewSummary | null>(null);
   const [previewFilter, setPreviewFilter] = useState<'all' | 'new' | 'duplicates' | 'conflicts' | 'invalid'>('all');
   const [loading, setLoading] = useState(false);
@@ -56,6 +58,7 @@ export function ExcelImportModal({ open, onClose, staffDirectory }: ExcelImportM
     setParsed(null);
     setSelectedSheet('');
     setMapping({});
+    setPastedText('');
     setPreview(null);
     setPreviewFilter('all');
     setError(null);
@@ -67,6 +70,21 @@ export function ExcelImportModal({ open, onClose, staffDirectory }: ExcelImportM
     onClose();
   };
 
+  const applyParsedWorkbook = (sheetData: ParsedSpreadsheet) => {
+    if (sheetData.sheetNames.length === 0) {
+      throw new Error('The uploaded data contains no sheets.');
+    }
+    const firstSheet = sheetData.sheetNames[0];
+    const sheet = sheetData.sheets[firstSheet];
+    if (!sheet || sheet.rows.length === 0) {
+      throw new Error('No lead data rows were found.');
+    }
+    setParsed(sheetData);
+    setSelectedSheet(firstSheet);
+    setMapping(autoMapSpreadsheetColumns(sheet.headers));
+    setStep('map');
+  };
+
   const handleFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -74,23 +92,22 @@ export function ExcelImportModal({ open, onClose, staffDirectory }: ExcelImportM
     setLoading(true);
     try {
       const sheetData = await parseSpreadsheetFile(file);
-      if (sheetData.sheetNames.length === 0) {
-        throw new Error('The uploaded workbook contains no sheets.');
-      }
-      const firstSheet = sheetData.sheetNames[0];
-      const sheet = sheetData.sheets[firstSheet];
-      if (!sheet || sheet.rows.length === 0) {
-        throw new Error('The selected sheet has no data rows.');
-      }
-      setParsed(sheetData);
-      setSelectedSheet(firstSheet);
-      setMapping(autoMapSpreadsheetColumns(sheet.headers));
-      setStep('map');
+      applyParsedWorkbook(sheetData);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to parse Excel/CSV file.');
     } finally {
       setLoading(false);
       e.target.value = '';
+    }
+  };
+
+  const handleTextImport = () => {
+    setError(null);
+    try {
+      const sheetData = parseSpreadsheetText(pastedText, `pasted-leads-${new Date().toISOString().slice(0, 10)}.csv`);
+      applyParsedWorkbook(sheetData);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to parse pasted CSV text.');
     }
   };
 
@@ -251,6 +268,33 @@ export function ExcelImportModal({ open, onClose, staffDirectory }: ExcelImportM
                 className="visually-hidden"
               />
             </label>
+
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="csv-paste-input" className="text-xs font-semibold">
+                  Or paste raw CSV / Excel copied text directly
+                </label>
+                <span className="text-[11px] text-slate-500">Include header row (e.g. Business Name, Phone, Status)</span>
+              </div>
+              <textarea
+                id="csv-paste-input"
+                rows={4}
+                value={pastedText}
+                onChange={(e) => setPastedText(e.target.value)}
+                placeholder="Paste CSV text here..."
+                className="wll-input font-mono text-xs"
+              />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleTextImport}
+                  disabled={!pastedText.trim()}
+                  className="rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 disabled:opacity-50 px-4 py-2 text-xs font-semibold"
+                >
+                  Parse Pasted CSV &amp; Match Columns
+                </button>
+              </div>
+            </div>
 
             <div className="rounded-xl wll-subtle p-4 text-xs text-slate-600 dark:text-slate-300 space-y-1">
               <p className="font-semibold text-slate-800 dark:text-slate-100">
