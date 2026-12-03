@@ -117,6 +117,7 @@ export function workbookToParsedSpreadsheet(workbook: XLSX.WorkBook, fileName: s
       const rawRow = matrix[i] ?? [];
       const hasAnyValue = rawRow.some((cell) => String(cell ?? '').trim() !== '');
       if (!hasAnyValue) continue;
+      if (isRepeatedHeaderRow(rawRow, headers)) continue;
       const obj: Record<string, unknown> = {};
       headers.forEach((header, colIdx) => {
         obj[header] = rawRow[colIdx] ?? '';
@@ -154,6 +155,20 @@ export function autoMapSpreadsheetColumns(headers: string[]): Record<string, Lea
   const assignedTargets = new Set<LeadImportTargetField>();
 
   const rules: Array<{ field: LeadImportTargetField; patterns: RegExp[]; allowMultiple?: boolean }> = [
+    {
+      field: 'ignore',
+      patterns: [
+        /^lead\s*id$/i,
+        /^target\s*package$/i,
+        /^personaliz(e|ed)\s*pitch\s*hook$/i,
+        /^pitch\s*hook$/i,
+        /^monthly\s*hosting\s*tier$/i,
+        /^hosting\s*tier$/i,
+        /^notes?$/i,
+        /^email(\s*address)?$/i,
+      ],
+      allowMultiple: true,
+    },
     {
       field: 'businessName',
       patterns: [
@@ -197,12 +212,12 @@ export function autoMapSpreadsheetColumns(headers: string[]): Record<string, Lea
       patterns: [/categor/i, /niche/i, /industry/i, /type/i],
     },
     {
-      field: 'city',
-      patterns: [/^city$/i, /town/i, /locality/i, /area/i, /location/i],
+      field: 'fullAddress',
+      patterns: [/^location$/i, /^(?!.*email).*address/i, /street/i],
     },
     {
-      field: 'fullAddress',
-      patterns: [/^(?!.*email).*address/i, /street/i],
+      field: 'city',
+      patterns: [/^city$/i, /town/i, /locality/i, /area/i],
     },
     {
       field: 'gbpUrl',
@@ -242,7 +257,7 @@ export function autoMapSpreadsheetColumns(headers: string[]): Record<string, Lea
     },
     {
       field: 'additionalNotes',
-      patterns: [/note/i, /remark/i, /comment/i, /description/i, /pitch/i, /hook/i, /hosting/i, /email/i],
+      patterns: [/remark/i, /comment/i, /description/i],
       allowMultiple: true,
     },
   ];
@@ -354,11 +369,105 @@ export function normalizeImportedLeadStatus(raw: unknown): LeadStatusKey {
   return 'new';
 }
 
+const MONTH_ABBR_MAP: Record<string, string> = {
+  jan: '01',
+  feb: '02',
+  mar: '03',
+  apr: '04',
+  may: '05',
+  jun: '06',
+  jul: '07',
+  aug: '08',
+  sep: '09',
+  oct: '10',
+  nov: '11',
+  dec: '12',
+};
+
+const INDIAN_STATES_AND_UTS = new Set([
+  'andhra pradesh',
+  'arunachal pradesh',
+  'assam',
+  'bihar',
+  'chhattisgarh',
+  'goa',
+  'gujarat',
+  'haryana',
+  'himachal pradesh',
+  'jharkhand',
+  'karnataka',
+  'kerala',
+  'madhya pradesh',
+  'maharashtra',
+  'manipur',
+  'meghalaya',
+  'mizoram',
+  'nagaland',
+  'odisha',
+  'orissa',
+  'punjab',
+  'rajasthan',
+  'sikkim',
+  'tamil nadu',
+  'telangana',
+  'tripura',
+  'uttar pradesh',
+  'uttarakhand',
+  'west bengal',
+  'delhi',
+  'new delhi',
+  'chandigarh',
+  'puducherry',
+  'jammu and kashmir',
+  'jammu & kashmir',
+  'ladakh',
+  'andaman and nicobar islands',
+  'dadra and nagar haveli and daman and diu',
+  'lakshadweep',
+]);
+
+function isRepeatedHeaderRow(rawRow: unknown[], headers: string[]): boolean {
+  const cells = rawRow.map((c) => String(c ?? '').trim().toLowerCase());
+  const normalizedHeaders = headers.map((h) => h.trim().toLowerCase());
+  let exactMatches = 0;
+  for (let i = 0; i < Math.min(cells.length, normalizedHeaders.length); i++) {
+    if (cells[i] && cells[i] === normalizedHeaders[i]) {
+      exactMatches++;
+    }
+  }
+  if (exactMatches >= 3) return true;
+  if (cells[0] === 'client name' && cells[1] === 'business name') return true;
+  if (cells[0] === 'lead id' && cells[1] === 'date added' && cells[2] === 'business name') return true;
+  return false;
+}
+
 function parseOptionalIsoDate(raw: unknown): string | null {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 20000 && raw < 80000) {
+    const utcMs = Math.round((raw - 25569) * 86400 * 1000);
+    const dt = new Date(utcMs);
+    if (!Number.isNaN(dt.getTime())) {
+      const yyyy = dt.getUTCFullYear();
+      const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+      const dd = String(dt.getUTCDate()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd}T09:00:00.000Z`;
+    }
+  }
   const text = String(raw ?? '').trim();
   if (!text) return null;
+  if (/^\d{5}(\.\d+)?$/.test(text)) {
+    return parseOptionalIsoDate(Number(text));
+  }
   if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
     return `${text}T09:00:00.000Z`;
+  }
+  const dmyMatch = text.match(/^(\d{1,2})[-/\s]([A-Za-z]{3,9})[-/\s](\d{4})$/);
+  if (dmyMatch) {
+    const dd = dmyMatch[1].padStart(2, '0');
+    const mm = MONTH_ABBR_MAP[dmyMatch[2].slice(0, 3).toLowerCase()];
+    const yyyy = dmyMatch[3];
+    if (mm) {
+      return `${yyyy}-${mm}-${dd}T09:00:00.000Z`;
+    }
   }
   const dt = new Date(text);
   return Number.isNaN(dt.getTime()) ? null : dt.toISOString();
@@ -375,12 +484,20 @@ function extractCityFallback(address: string): string {
   if (!address.trim()) return '';
   const parts = address
     .split(',')
-    .map((p) => p.trim())
-    .filter(Boolean);
-  if (parts.length >= 2) {
-    return parts[parts.length - 2].replace(/\d{6}/g, '').trim();
+    .map((p) => p.replace(/\b\d{6}\b/g, '').trim())
+    .filter((p) => p && p.toLowerCase() !== 'india');
+  if (parts.length === 0) return '';
+  if (parts.length === 1) return parts[0];
+  const last = parts[parts.length - 1];
+  if (INDIAN_STATES_AND_UTS.has(last.toLowerCase())) {
+    return parts[parts.length - 2];
   }
-  return '';
+  return last;
+}
+
+function extractUrlFromText(text: string): string {
+  const match = text.match(/https?:\/\/[^\s)]+/i);
+  return match ? match[0] : '';
 }
 
 export function analyzeImportRows(
@@ -417,7 +534,9 @@ export function analyzeImportRows(
     const reviewCount = rawReviews !== null ? Math.max(0, Math.round(rawReviews)) : null;
 
     const gbpUrl = String(getMappedValue(rawRow, mapping, 'gbpUrl') ?? '').trim();
-    const websiteUrl = String(getMappedValue(rawRow, mapping, 'websiteUrl') ?? '').trim();
+    const gbpInfo = String(getMappedValue(rawRow, mapping, 'gbpInfo') ?? '').trim();
+    const explicitWebsiteUrl = String(getMappedValue(rawRow, mapping, 'websiteUrl') ?? '').trim();
+    const websiteUrl = explicitWebsiteUrl || extractUrlFromText(gbpInfo);
     const leadSource = String(getMappedValue(rawRow, mapping, 'leadSource') ?? '').trim() || defaultSource;
     const leadStatus = normalizeImportedLeadStatus(getMappedValue(rawRow, mapping, 'status'));
     const dateAdded = parseOptionalIsoDate(getMappedValue(rawRow, mapping, 'dateAdded'));
@@ -437,7 +556,7 @@ export function analyzeImportRows(
       businessCategory: String(getMappedValue(rawRow, mapping, 'businessCategory') ?? '').trim(),
       fullAddress,
       city,
-      gbpInfo: String(getMappedValue(rawRow, mapping, 'gbpInfo') ?? '').trim(),
+      gbpInfo,
       rating,
       reviewCount,
       gbpUrl,

@@ -108,34 +108,44 @@ describe('Excel Import Duplicate Prevention Engine', () => {
     expect(preview.invalidCount).toBe(1);
   });
 
-  it('parses raw CSV text, maps status & package, and merges multi-note columns safely', () => {
+  it('auto-detects permanent WebLaunch format, ignores excluded columns, parses DD-MMM-YYYY & Indian cities, and skips repeated headers', () => {
     const rawCsv = [
       'Lead ID,Date Added,Business Name,Category,Location,Phone / WhatsApp,Email Address,Website / Instagram Status,Target Package,Status,Personalized Pitch Hook,Monthly Hosting Tier,Notes',
-      '1,2026-08-21,Cafe Forest Floor,Cafe,"Outside Chandpole, Ambamata, Udaipur",+91 94261 07543,,Instagram Only,"Standard ₹4,500",Followed Up,Lake-view cafe pitch,₹85/mo,Owner: Jay Goswami',
-      '29,2026-08-24,Dr. Mathur Dental,Dental Clinic,"Vaishali Nagar, Ajmer",+91 94140 03412,doc@example.com,No Website,"Standard ₹4,500",To Contact,WhatsApp appointment pitch,₹85/mo,5.0★ rating',
+      '1,2026-08-21,Cafe Forest Floor,Cafe,"Outside Chandpole, Ambamata, Udaipur",+91 94261 07543,test@example.com,Instagram Only (https://www.instagram.com/cafeforestfloor),"Standard ₹4,500",Followed Up,Lake-view cafe pitch,₹85/mo,Owner: Jay Goswami',
+      'Lead ID,Date Added,Business Name,Category,Location,Phone / WhatsApp,Email Address,Website / Instagram Status,Target Package,Status,Personalized Pitch Hook,Monthly Hosting Tier,Notes',
+      'Client Name,Business Name,Plan Joined,Setup Date,3-Month Free Hosting End Date,Monthly Hosting Fee,Payment Method,Payment Status,Next Billing Date',
+      '29,30-Nov-2026,Dr. Mathur Dental,Dental Clinic,"Vikaskhand 5, Gomti Nagar, Lucknow, Uttar Pradesh 226010",+91 94140 03412,doc@example.com,No Website,"Standard ₹4,500",To Contact,WhatsApp appointment pitch,₹85/mo,5.0★ rating',
     ].join('\n');
 
     const parsed = parseSpreadsheetText(rawCsv);
     const sheet = parsed.sheets[parsed.sheetNames[0]];
     const autoMap = autoMapSpreadsheetColumns(sheet.headers);
 
+    expect(autoMap['Lead ID']).toBe('ignore');
     expect(autoMap['Business Name']).toBe('businessName');
+    expect(autoMap['Category']).toBe('businessCategory');
+    expect(autoMap['Location']).toBe('fullAddress');
     expect(autoMap['Phone / WhatsApp']).toBe('mobile');
     expect(autoMap['Website / Instagram Status']).toBe('gbpInfo');
     expect(autoMap['Status']).toBe('status');
     expect(autoMap['Date Added']).toBe('dateAdded');
-    expect(autoMap['Target Package']).toBe('expectedPackageName');
-    expect(autoMap['Email Address']).toBe('additionalNotes');
-    expect(autoMap['Personalized Pitch Hook']).toBe('additionalNotes');
-    expect(autoMap['Notes']).toBe('additionalNotes');
+    expect(autoMap['Target Package']).toBe('ignore');
+    expect(autoMap['Email Address']).toBe('ignore');
+    expect(autoMap['Personalized Pitch Hook']).toBe('ignore');
+    expect(autoMap['Monthly Hosting Tier']).toBe('ignore');
+    expect(autoMap['Notes']).toBe('ignore');
 
     const summary = analyzeImportRows(sheet.rows, autoMap, new Map());
     expect(summary.newRows).toBe(2);
+    expect(summary.invalidCount).toBe(0);
     expect(summary.rows[0].leadStatus).toBe('contacted');
+    expect(summary.rows[0].city).toBe('Udaipur');
+    expect(summary.rows[0].websiteUrl).toBe('https://www.instagram.com/cafeforestfloor');
     expect(summary.rows[1].leadStatus).toBe('new');
-    expect(summary.rows[0].expectedPackageName).toBe('Standard ₹4,500');
-    expect(summary.rows[1].additionalNotes).toContain('doc@example.com');
-    expect(summary.rows[1].additionalNotes).toContain('WhatsApp appointment pitch');
+    expect(summary.rows[1].city).toBe('Lucknow');
+    expect(summary.rows[1].dateAdded).toBe('2026-11-30T09:00:00.000Z');
+    expect(summary.rows[1].expectedPackageName).toBeNull();
+    expect(summary.rows[1].additionalNotes).toBe('');
   });
 
   it('detects headers below banner rows and extracts leads from tabular & directory PDFs', () => {
