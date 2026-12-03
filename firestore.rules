@@ -234,12 +234,12 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Preserved Legacy Rules in concise-rhino-bdrm3
+    // Preserved Legacy Rules in concise-rhino-bdrm3 (Mera Hisab)
     match /users/{userId} {
-      allow get: if isVerified() && userId == request.auth.uid;
+      allow get, create, update: if isVerified() && userId == request.auth.uid;
       allow list, delete: if false;
       match /entries/{dateId} {
-        allow get, list, delete: if isVerified() && userId == request.auth.uid;
+        allow read, write: if isVerified() && userId == request.auth.uid;
       }
     }
   }
