@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { getLeadStatusMeta } from '../../lib/defaults';
+import { SPECIFIC_LEAD_CATEGORIES, normalizeBusinessCategory } from '../../lib/categories';
 import { getTodayIsoDate } from '../../lib/domainExpiry';
 import { formatDateShort } from '../../lib/format';
 import { buildTelHref } from '../../lib/phone';
@@ -113,13 +114,7 @@ export function LeadsPage({
   const canBulkAssign = isOwner || Boolean(profile?.permissions.canBulkAssign);
   const activeStaff = staffDirectory.filter((s) => s.status === 'active');
 
-  const categories = useMemo(
-    () =>
-      Array.from(new Set(leads.map((l) => l.businessCategory).filter(Boolean))).sort((a, b) =>
-        a.localeCompare(b)
-      ),
-    [leads]
-  );
+  const categories = SPECIFIC_LEAD_CATEGORIES;
 
   const cities = useMemo(
     () =>
@@ -144,7 +139,7 @@ export function LeadsPage({
           return false;
         }
       }
-      if (categoryFilter !== 'all' && lead.businessCategory !== categoryFilter) return false;
+      if (categoryFilter !== 'all' && normalizeBusinessCategory(lead.businessCategory) !== categoryFilter) return false;
       if (cityFilter !== 'all' && lead.city !== cityFilter) return false;
       if (packageFilter !== 'all') {
         const pkgId = lead.dealPackageId || lead.expectedPackageId;
@@ -741,7 +736,9 @@ export function LeadsPage({
                           </a>
                         </td>
                         <td className="px-4 py-3 text-xs">
-                          <p className="font-medium">{lead.businessCategory || '—'}</p>
+                          <p className="font-medium" title={lead.businessCategory || undefined}>
+                            {normalizeBusinessCategory(lead.businessCategory) || '—'}
+                          </p>
                           <p className="text-slate-500">{lead.city || '—'}</p>
                         </td>
                         <td className="px-4 py-3 font-mono text-xs">
@@ -854,7 +851,7 @@ export function LeadsPage({
                         {lead.businessName}
                       </button>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
-                        {lead.businessCategory || 'Local Business'}
+                        {normalizeBusinessCategory(lead.businessCategory) || 'Other Business'}
                         {lead.city ? ` · ${lead.city}` : ''}
                       </p>
                     </div>

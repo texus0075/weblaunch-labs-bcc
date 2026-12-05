@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import type { ImportBatchRecord, ImportRowSummary, LeadStatusKey } from '../types/domain';
 import { extractNormalizedPhones } from './phone';
+import { normalizeBusinessCategory } from './categories';
 import { sanitizeCsvCell } from './format';
 
 export type LeadImportTargetField =
@@ -553,7 +554,9 @@ export function analyzeImportRows(
       mobileDisplay: phones.primary.display,
       alternatePhone: phones.alternate?.normalized ?? '',
       allNormalizedPhones: phones.allNormalized,
-      businessCategory: String(getMappedValue(rawRow, mapping, 'businessCategory') ?? '').trim(),
+      businessCategory: normalizeBusinessCategory(
+        String(getMappedValue(rawRow, mapping, 'businessCategory') ?? '')
+      ),
       fullAddress,
       city,
       gbpInfo,

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { SPECIFIC_LEAD_CATEGORIES, normalizeBusinessCategory } from '../../lib/categories';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { createManualLead, updateLeadDetails, type LeadFormInput } from '../../services/leadsService';
@@ -65,7 +66,7 @@ export function LeadFormModal({
         contactName: existingLead.contactName,
         mobile: existingLead.mobile,
         alternateMobile: existingLead.alternateMobile,
-        businessCategory: existingLead.businessCategory,
+        businessCategory: normalizeBusinessCategory(existingLead.businessCategory) || 'Other Business',
         fullAddress: existingLead.fullAddress,
         city: existingLead.city,
         gbpInfo: existingLead.gbpInfo,
@@ -221,14 +222,19 @@ export function LeadFormModal({
             <label htmlFor="lead-category" className="block text-xs font-semibold">
               Business Category
             </label>
-            <input
+            <select
               id="lead-category"
-              type="text"
               value={form.businessCategory}
               onChange={(e) => setForm((f) => ({ ...f, businessCategory: e.target.value }))}
               className="wll-input"
-              placeholder="e.g. Dentist, Salon, Hardware Store"
-            />
+            >
+              <option value="">Select category</option>
+              {SPECIFIC_LEAD_CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="space-y-1.5">
