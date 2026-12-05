@@ -2,6 +2,7 @@ import * as XLSX from 'xlsx';
 import type { ImportBatchRecord, ImportRowSummary, LeadStatusKey } from '../types/domain';
 import { extractNormalizedPhones } from './phone';
 import { normalizeBusinessCategory } from './categories';
+import { repairMojibakeText } from './text';
 import { sanitizeCsvCell } from './format';
 
 export type LeadImportTargetField =
@@ -138,6 +139,10 @@ export function workbookToParsedSpreadsheet(workbook: XLSX.WorkBook, fileName: s
 
 export async function parseSpreadsheetFile(file: File): Promise<ParsedSpreadsheet> {
   const buffer = await file.arrayBuffer();
+  if (/\.(csv|tsv|txt)$/i.test(file.name)) {
+    const utf8Text = new TextDecoder('utf-8').decode(buffer);
+    return parseSpreadsheetText(utf8Text, file.name);
+  }
   const workbook = XLSX.read(buffer, { type: 'array', cellDates: false });
   return workbookToParsedSpreadsheet(workbook, file.name);
 }
@@ -519,14 +524,22 @@ export function analyzeImportRows(
 
   rawRows.forEach((rawRow, idx) => {
     const rowNumber = idx + 2; // 1-indexed header + row
-    const businessName = String(getMappedValue(rawRow, mapping, 'businessName') ?? '').trim();
-    const contactName = String(getMappedValue(rawRow, mapping, 'contactName') ?? '').trim();
+    const businessName = repairMojibakeText(
+      String(getMappedValue(rawRow, mapping, 'businessName') ?? '').trim()
+    );
+    const contactName = repairMojibakeText(
+      String(getMappedValue(rawRow, mapping, 'contactName') ?? '').trim()
+    );
     const rawPrimary = getMappedValue(rawRow, mapping, 'mobile');
     const rawAlt = getMappedValue(rawRow, mapping, 'alternateMobile');
     const phones = extractNormalizedPhones(rawPrimary, rawAlt);
 
-    const fullAddress = String(getMappedValue(rawRow, mapping, 'fullAddress') ?? '').trim();
-    const explicitCity = String(getMappedValue(rawRow, mapping, 'city') ?? '').trim();
+    const fullAddress = repairMojibakeText(
+      String(getMappedValue(rawRow, mapping, 'fullAddress') ?? '').trim()
+    );
+    const explicitCity = repairMojibakeText(
+      String(getMappedValue(rawRow, mapping, 'city') ?? '').trim()
+    );
     const city = explicitCity || extractCityFallback(fullAddress);
 
     const rawRating = parseOptionalNumber(getMappedValue(rawRow, mapping, 'rating'));

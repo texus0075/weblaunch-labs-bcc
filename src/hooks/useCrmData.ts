@@ -15,6 +15,7 @@ import {
   DEFAULT_WEBSITE_PACKAGES,
 } from '../lib/defaults';
 import { db } from '../lib/firebase';
+import { sanitizeLeadMojibake } from '../lib/text';
 import { COLLECTIONS } from '../services/collections';
 import type {
   ActivityLogRecord,
@@ -179,7 +180,7 @@ export function useCrmData(profile: AppUserProfile | null): CrmDataState {
       onSnapshot(
         leadsQuery,
         (snap) => {
-          setLeads(snap.docs.map((d) => d.data() as LeadRecord));
+          setLeads(snap.docs.map((d) => sanitizeLeadMojibake(d.data() as LeadRecord)));
           setLoading(false);
         },
         () => {
