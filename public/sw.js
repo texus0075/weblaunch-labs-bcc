@@ -1,9 +1,9 @@
-const CACHE_NAME = 'weblaunch-bcc-v1';
-const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png'];
+const CACHE_NAME = 'weblaunch-bcc-v3';
+const STATIC_ASSETS = ['/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).catch(() => undefined)
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).catch(() => undefined)
   );
   self.skipWaiting();
 });
@@ -22,31 +22,14 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  // Never intercept external APIs (Firebase Auth, Firestore, Google Fonts, etc.)
   if (url.origin !== self.location.origin) return;
 
-  if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put('/index.html', copy)).catch(() => undefined);
-          return res;
-        })
-        .catch(() => caches.match('/index.html'))
-    );
+  // Always fetch HTML and JS/CSS fresh from network so updates appear immediately
+  if (request.mode === 'navigate' || url.pathname.startsWith('/assets/')) {
     return;
   }
 
   event.respondWith(
-    fetch(request)
-      .then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(request, copy)).catch(() => undefined);
-        }
-        return res;
-      })
-      .catch(() => caches.match(request))
+    fetch(request).catch(() => caches.match(request))
   );
 });
